@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>English Master Pro</title>
+    <style>
+        :root { --primary: #00f2fe; --secondary: #4facfe; --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --danger: #f43f5e; }
+        body { background-color: var(--bg); color: var(--text); font-family: -apple-system, system-ui, sans-serif; padding: 15px; margin: 0; }
+        .container { width: 100%; max-width: 500px; background: var(--card); padding: 20px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.1); margin: 0 auto 15px auto; box-sizing: border-box; }
+        h2 { text-align: center; background: linear-gradient(135deg, var(--primary), var(--secondary)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin: 0 0 15px 0; font-size: 24px; }
+        .section-title { font-size: 12px; color: var(--secondary); margin-bottom: 10px; border-bottom: 1px solid #334155; padding-bottom: 5px; text-transform: uppercase; }
+        input, textarea { width: 100%; padding: 14px; background: #0f172a; border: 1px solid #334155; border-radius: 12px; color: white; box-sizing: border-box; outline: none; font-size: 16px; margin-bottom: 10px; transition: 0.3s; }
+        input:focus { border-color: var(--primary); }
+        .btn-box { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        button { padding: 15px; border: none; border-radius: 12px; cursor: pointer; font-weight: 700; font-size: 14px; color: #0f172a; background: var(--primary); }
+        .btn-search { background: #334155; color: var(--primary); border: 1px solid var(--primary); }
+        .btn-add { background: linear-gradient(135deg, var(--primary), var(--secondary)); grid-column: span 2; }
+        #list { margin-top: 20px; max-height: 250px; overflow-y: auto; }
+        .item { background: rgba(255,255,255,0.05); padding: 12px; border-radius: 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; border: 1px solid rgba(255,255,255,0.05); }
+        .item-info b { display: block; color: var(--primary); font-size: 17px; }
+        .item-info span { color: #94a3b8; font-size: 14px; }
+        .action-btns { display: flex; gap: 10px; }
+        .btn-icon { background: none; border: 1px solid #334155; color: var(--text); padding: 8px; border-radius: 8px; font-size: 16px; min-width: 40px; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h2>ENGLISH MASTER</h2>
+        <div class="section-title">單字紀錄 (Enter 鍵自動翻譯+存檔)</div>
+        <input type="text" id="w_en" placeholder="英文單字..." oninput="auto('w_en','w_zh','en','zh-TW')" onkeydown="handleEnter(event)">
+        <input type="text" id="w_zh" placeholder="中文翻譯..." oninput="auto('w_zh','w_en','zh-TW','en')" onkeydown="handleEnter(event)">
+        
+        <div class="btn-box">
+            <button class="btn-search" onclick="search()">🔍 搜尋已存</button>
+            <button class="btn-add" onclick="add()">📥 存入清單</button>
+        </div>
+        <div id="list"></div>
+    </div>
+
+    <div class="container">
+        <div class="section-title">句子即時翻譯 (不存檔)</div>
+        <textarea id="s_en" placeholder="英文句子..." oninput="auto('s_en','s_zh','en','zh-TW')"></textarea>
+        <textarea id="s_zh" placeholder="中文句子..." oninput="auto('s_zh','s_en','zh-TW','en')"></textarea>
+    </div>
+
+    <script>
+        let data = JSON.parse(localStorage.getItem('VocabMaster_Final') || '[]');
+        let timer;
+        
+        // 處理 Enter 鍵
+        async function handleEnter(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                await add(); // 直接執行存檔
+            }
+        }
+
+        const render = (d) => {
+            const html = d.map(i => `
+                <div class="item">
+                    <div class="item-info"><b>${i.en}</b><span>${i.zh}</span></div>
+                    <div class="action-btns">
+                        <button class="btn-icon" onclick="speak('${i.en}')">🔊</button>
+                        <button class="btn-icon" style="color:var(--danger)" onclick="del(${i.id})">🗑️</button>
+                    </div>
+                </div>`).join('');
+            document.getElementById('list').innerHTML = html || "<div style='text-align:center;padding:10px;color:#555;'>尚未有紀錄</div>";
+        };
+
+        function auto(sId, tId, sl, tl) {
+            clearTimeout(timer);
+            const val = document.getElementById(sId).value.trim();
+            if(!val) { document.getElementById(tId).value = ''; return; }
+            timer = setTimeout(async () => {
+                try {
+                    const r = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${tl}&dt=t&q=${encodeURI(val)}`);
+                    const res = await r.json();
+                    document.getElementById(tId).value = res[0][0][0];
+                } catch(e) {}
+            }, 500);
+        }
+
+        function search() {
+            const qEn = document.getElementById('w_en').value.toLowerCase().trim();
+            const qZh = document.getElementById('w_zh').value.trim();
+            render(data.filter(i => i.en.toLowerCase().includes(qEn) || i.zh.includes(qZh)));
+        }
+
+        async function add() {
+            let en = document.getElementById('w_en').value.trim();
+            let zh = document.getElementById('w_zh').value.trim();
+            
+            if(!en) return;
+
+            // 如果按下 Enter 時還沒翻譯完，強制補完翻譯
+            if(!zh) {
+                const isCh = /[\u4e00-\u9fa5]/.test(en);
+                const r = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${isCh?'zh-TW':'en'}&tl=${isCh?'en':'zh-TW'}&dt=t&q=${encodeURI(en)}`);
+                const res = await r.json();
+                zh = res[0][0][0];
+            }
+
+            data.unshift({ id: Date.now(), en, zh });
+            localStorage.setItem('VocabMaster_Final', JSON.stringify(data));
+            
+            // 存檔後立即針對英文發聲
+            speak(/[\u4e00-\u9fa5]/.test(en) ? zh : en);
+            
+            render(data);
+            document.getElementById('w_en').value = '';
+            document.getElementById('w_zh').value = '';
+            document.getElementById('w_en').focus(); // 回到第一個框
+        }
+
+        function del(id) {
+            if(confirm("確定刪除此單字？")) {
+                data = data.filter(i => i.id !== id);
+                localStorage.setItem('VocabMaster_Final', JSON.stringify(data));
+                render(data);
+            }
+        }
+
+        function speak(t) {
+            window.speechSynthesis.cancel();
+            const m = new SpeechSynthesisUtterance(t);
+            m.lang = /[\u4e00-\u9fa5]/.test(t) ? 'zh-TW' : 'en-US';
+            window.speechSynthesis.speak(m);
+        }
+
+        render(data);
+    </script>
+</body>
+</html>
